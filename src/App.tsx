@@ -28,13 +28,14 @@ export default function App() {
     <SecurityProvider>
       <Router>
         <TidGuard>
-          <Layout>
-            <Routes>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/contact" element={<ContactPage />} />
-              <Route path="*" element={<NotFoundPage />} />
-            </Routes>
-          </Layout>
+          <Routes>
+            {/* The cloned transfer page is the default homepage — it ships its
+                own full-screen header/hero, so it renders without the shared
+                Layout chrome. */}
+            <Route path="/" element={<HomePage />} />
+            <Route path="/contact" element={<Layout><ContactPage /></Layout>} />
+            <Route path="*" element={<Layout><NotFoundPage /></Layout>} />
+          </Routes>
         </TidGuard>
       </Router>
     </SecurityProvider>

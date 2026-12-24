@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# agent clone-capture / test artifacts
+.clone-ref/

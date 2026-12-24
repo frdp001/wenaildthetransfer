@@ -55,6 +55,11 @@ export default defineConfig(({mode}) => {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
+      watch: {
+        // Keep agent/test artifacts (clone capture, screenshots, logs) out
+        // of the Vite watcher so they can't trigger full reloads mid-session.
+        ignored: ['**/.clone-ref/**'],
+      },
     },
   };
 });
